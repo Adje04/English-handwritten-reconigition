@@ -1,4 +1,4 @@
-# hwr-centralized — version centralisée
+# hwr
 
 ```
 hwr-centralized/
