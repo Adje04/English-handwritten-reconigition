@@ -1,0 +1,650 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Reconnaissance de caractères manuscrits</title>
+  <style>
+/* ==========================================================================
+   Lecteur manuscrit — interface sobre inspirée des assistants conversationnels
+   ========================================================================== */
+:root {
+  --bg: #fbfaf8;
+  --surface: #ffffff;
+  --sidebar: #f3f2ee;
+  --border: #e4e2dc;
+  --border-strong: #d3d0c7;
+  --text: #1f1e1c;
+  --text-2: #5f5c56;
+  --text-3: #8d8980;
+  --accent: #3a3935;           /* noir / gris foncé en mode clair */
+  --accent-soft: #ecebe7;
+  --ok: #2e7d4f;
+  --warn: #a86a12;
+  --bad: #b23b32;
+  --ok-soft: #e7f3ec;
+  --warn-soft: #fbf1e1;
+  --bad-soft: #f9e6e4;
+  --radius: 14px;
+  --shadow: 0 1px 2px rgba(20, 18, 14, .04), 0 4px 18px rgba(20, 18, 14, .06);
+  --font: "Inter", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: "JetBrains Mono", "Cascadia Code", Consolas, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1b1b1a; --surface: #242423; --sidebar: #161615;
+    --border: #33332f; --border-strong: #46453f;
+    --text: #ecebe7; --text-2: #b3b0a8; --text-3: #85827a;
+    --accent: #d6d4ce; --accent-soft: #2e2e2b;   /* blanc / gris clair en mode sombre */
+    --ok: #6cc08f; --warn: #e0a64d; --bad: #e57c72;
+    --ok-soft: #1f3328; --warn-soft: #3a2f1c; --bad-soft: #3d2422;
+    --shadow: 0 1px 2px rgba(0,0,0,.3), 0 6px 20px rgba(0,0,0,.25);
+  }
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { font-family: var(--font); background: var(--bg); color: var(--text); font-size: 15px; line-height: 1.5; -webkit-font-smoothing: antialiased; }
+button { font: inherit; color: inherit; }
+svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+.layout { display: grid; grid-template-columns: 272px 1fr; height: 100vh; }
+
+/* ---------- Sidebar ---------- */
+.sidebar { background: var(--sidebar); border-right: 1px solid var(--border); display: flex; flex-direction: column; padding: 18px 14px; gap: 14px; min-height: 0; }
+.brand { display: flex; align-items: center; gap: 10px; padding: 2px 6px 6px; }
+.brand-mark { width: 34px; height: 34px; border-radius: 10px; background: var(--text); color: var(--bg); display: grid; place-items: center; }
+.brand-mark svg { width: 20px; height: 20px; stroke-width: 2.2; }
+.brand-name { font-weight: 650; letter-spacing: -.01em; }
+.brand-sub { font-size: 12px; color: var(--text-3); }
+
+.btn-new { display: flex; align-items: center; gap: 8px; width: 100%; padding: 9px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; cursor: pointer; font-weight: 500; transition: border-color .15s, background .15s; }
+.btn-new:hover { border-color: var(--border-strong); }
+
+.side-section-title { font-size: 12px; font-weight: 600; color: var(--text-3); text-transform: uppercase; letter-spacing: .06em; padding: 6px 8px 0; }
+.history { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; min-height: 0; }
+.history-empty { font-size: 13px; color: var(--text-3); padding: 6px 8px; }
+.history-item { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: 9px; cursor: pointer; border: 0; background: none; text-align: left; width: 100%; }
+.history-item:hover { background: rgba(127, 120, 100, .10); }
+.history-item img { width: 34px; height: 34px; object-fit: cover; border-radius: 6px; border: 1px solid var(--border); background: #fff; }
+.history-item .h-text { font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.history-item .h-sub { font-size: 11.5px; color: var(--text-3); }
+.history-item > div { min-width: 0; }
+
+.model-card { border: 1px solid var(--border); background: var(--surface); border-radius: 12px; padding: 12px; font-size: 13px; }
+.model-card-head { display: flex; align-items: center; gap: 8px; font-weight: 550; }
+.status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-3); }
+.status-dot.ok { background: var(--ok); } .status-dot.bad { background: var(--bad); }
+.model-metrics { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; margin: 10px 0 0; }
+.model-metrics:empty { display: none; }
+.model-metrics dt { color: var(--text-2); } .model-metrics dd { margin: 0; font-variant-numeric: tabular-nums; font-weight: 550; }
+.model-metrics .full { grid-column: 1 / -1; color: var(--text-3); font-size: 12px; font-weight: 400; }
+
+/* ---------- Main ---------- */
+.main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.topbar { display: flex; align-items: baseline; gap: 14px; padding: 14px 28px; border-bottom: 1px solid var(--border); }
+.topbar-title { font-weight: 600; }
+.topbar-hint { color: var(--text-3); font-size: 13px; }
+
+.thread { flex: 1; overflow-y: auto; padding: 28px 24px 12px; }
+.thread > * { max-width: 780px; margin-left: auto; margin-right: auto; }
+
+.empty-state { padding-top: 9vh; text-align: center; }
+.empty-state h1 { font-size: 30px; font-weight: 600; letter-spacing: -.02em; margin: 0 0 10px; }
+.empty-state p { color: var(--text-2); max-width: 540px; margin: 0 auto 30px; }
+.suggestions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; text-align: left; }
+.suggestion { display: flex; flex-direction: column; align-items: flex-start; text-align: left; gap: 4px; padding: 16px; border: 1px solid var(--border); background: var(--surface); border-radius: var(--radius); cursor: pointer; transition: border-color .15s, transform .15s; }
+.suggestion:hover { border-color: var(--border-strong); transform: translateY(-1px); }
+.suggestion svg { color: var(--accent); margin-bottom: 6px; width: 20px; height: 20px; }
+.s-title { font-weight: 550; } .s-sub { font-size: 13px; color: var(--text-3); }
+
+/* ---------- Messages ---------- */
+.msg { display: flex; gap: 14px; margin-bottom: 26px; animation: in .25s ease-out; }
+@keyframes in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.msg-user { justify-content: flex-end; }
+.msg-user .bubble { background: var(--sidebar); border: 1px solid var(--border); border-radius: 18px 18px 4px 18px; padding: 8px; max-width: 70%; }
+.user-img { display: block; max-width: 100%; max-height: 260px; border-radius: 12px; background: #fff; }
+.user-meta { font-size: 12px; color: var(--text-3); padding: 6px 6px 2px; }
+
+.avatar { width: 30px; height: 30px; border-radius: 9px; background: var(--text); color: var(--bg); display: grid; place-items: center; flex: none; margin-top: 2px; }
+.avatar svg { width: 17px; height: 17px; stroke-width: 2.2; }
+.answer { flex: 1; min-width: 0; }
+
+.result-label { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--text-3); margin-bottom: 6px; }
+.result-text { font-family: var(--mono); font-size: 26px; line-height: 1.35; letter-spacing: .02em; white-space: pre-wrap; word-break: break-word; padding: 14px 16px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); position: relative; box-shadow: var(--shadow); }
+.result-text.empty { font-family: var(--font); font-size: 15px; color: var(--text-2); }
+.copy-btn { position: absolute; top: 10px; right: 10px; }
+
+.meta-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0; }
+.pill { font-size: 12.5px; padding: 3px 9px; border-radius: 999px; background: var(--sidebar); border: 1px solid var(--border); color: var(--text-2); font-variant-numeric: tabular-nums; }
+.pill.ok { background: var(--ok-soft); color: var(--ok); border-color: transparent; }
+.pill.warn { background: var(--warn-soft); color: var(--warn); border-color: transparent; }
+.pill.bad { background: var(--bad-soft); color: var(--bad); border-color: transparent; }
+
+.notice { font-size: 13.5px; padding: 10px 12px; border-radius: 10px; margin: 10px 0; background: var(--warn-soft); color: var(--warn); }
+.notice.error { background: var(--bad-soft); color: var(--bad); }
+
+.details { border-top: 1px solid var(--border); margin-top: 12px; padding-top: 6px; }
+.details summary { cursor: pointer; font-size: 13.5px; color: var(--text-2); padding: 6px 0; list-style: none; display: flex; align-items: center; gap: 6px; user-select: none; }
+.details summary::-webkit-details-marker { display: none; }
+.details summary svg { width: 14px; height: 14px; transition: transform .15s; }
+.details[open] summary svg { transform: rotate(90deg); }
+
+.chars { display: flex; flex-direction: column; gap: 10px; padding: 6px 0 4px; }
+.chars-line { display: flex; flex-wrap: wrap; gap: 14px; }
+.chars-word { display: flex; gap: 4px; }
+.chip { position: relative; min-width: 38px; text-align: center; padding: 5px 6px 4px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); cursor: default; }
+.chip .c { font-family: var(--mono); font-size: 18px; line-height: 1.2; }
+.chip .p { font-size: 10.5px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.chip.mid { border-color: color-mix(in srgb, var(--warn) 45%, var(--border)); background: var(--warn-soft); }
+.chip.low { border-color: color-mix(in srgb, var(--bad) 45%, var(--border)); background: var(--bad-soft); }
+.chip.corr::after { content: ""; position: absolute; top: 4px; right: 4px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
+.chip .tip { display: none; position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%); background: var(--text); color: var(--bg); font-size: 12px; padding: 7px 9px; border-radius: 8px; white-space: nowrap; z-index: 5; text-align: left; box-shadow: var(--shadow); }
+.chip:hover .tip { display: block; }
+.tip b { font-family: var(--mono); font-weight: 600; display: inline-block; min-width: 14px; }
+.legend { font-size: 12px; color: var(--text-3); margin-top: 4px; }
+
+.annotated { display: block; max-width: 100%; max-height: 380px; border-radius: 10px; border: 1px solid var(--border); background: #fff; margin: 6px 0; }
+
+.typing { display: flex; gap: 5px; padding: 12px 2px; }
+.typing span { width: 7px; height: 7px; border-radius: 50%; background: var(--text-3); animation: blink 1.2s infinite ease-in-out; }
+.typing span:nth-child(2) { animation-delay: .15s; } .typing span:nth-child(3) { animation-delay: .3s; }
+@keyframes blink { 0%, 80%, 100% { opacity: .25; } 40% { opacity: 1; } }
+
+/* ---------- Composer ---------- */
+.composer-wrap { padding: 8px 24px 16px; }
+.composer { max-width: 780px; margin: 0 auto; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 22px; padding: 8px; box-shadow: var(--shadow); transition: border-color .15s; }
+.composer:focus-within { border-color: var(--text-3); }
+.attachments { display: flex; gap: 8px; flex-wrap: wrap; padding: 0 4px; }
+.attachments:not(:empty) { padding: 4px 4px 8px; }
+.att { position: relative; width: 64px; height: 64px; border-radius: 10px; overflow: hidden; border: 1px solid var(--border); background: #fff; }
+.att img { width: 100%; height: 100%; object-fit: cover; }
+.att button { position: absolute; top: 3px; right: 3px; width: 20px; height: 20px; border-radius: 50%; border: 0; background: rgba(20,20,20,.7); color: #fff; display: grid; place-items: center; cursor: pointer; padding: 0; }
+.att button svg { width: 12px; height: 12px; stroke-width: 2.4; }
+
+.composer-row { display: flex; align-items: center; gap: 6px; }
+.placeholder { flex: 1; color: var(--text-3); font-size: 14.5px; padding: 0 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.icon-btn { width: 36px; height: 36px; border-radius: 10px; border: 0; background: none; display: grid; place-items: center; cursor: pointer; color: var(--text-2); flex: none; }
+.icon-btn:hover { background: var(--sidebar); color: var(--text); }
+
+.segmented { display: flex; background: var(--sidebar); border-radius: 10px; padding: 3px; gap: 2px; }
+.segmented label { cursor: pointer; }
+.segmented input { position: absolute; opacity: 0; pointer-events: none; }
+.segmented span { display: block; font-size: 13px; padding: 4px 10px; border-radius: 7px; color: var(--text-2); }
+.segmented input:checked + span { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.08); font-weight: 550; }
+.segmented input:focus-visible + span { outline: 2px solid var(--accent); }
+
+.toggle { display: flex; align-items: center; gap: 6px; cursor: pointer; padding: 0 4px; font-size: 13px; color: var(--text-2); }
+.toggle input { position: absolute; opacity: 0; pointer-events: none; }
+.toggle-track { width: 30px; height: 18px; border-radius: 999px; background: var(--border-strong); position: relative; transition: background .15s; }
+.toggle-thumb { position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: transform .15s; }
+.toggle input:checked + .toggle-track { background: var(--accent); }
+.toggle input:checked + .toggle-track .toggle-thumb { transform: translateX(12px); background: var(--bg); }
+
+.send-btn { width: 36px; height: 36px; border-radius: 50%; border: 0; background: var(--text); color: var(--bg); display: grid; place-items: center; cursor: pointer; flex: none; transition: opacity .15s; }
+.send-btn:disabled { opacity: .25; cursor: not-allowed; }
+.send-btn svg { stroke-width: 2.2; }
+.composer-note { text-align: center; font-size: 12px; color: var(--text-3); margin-top: 8px; }
+
+/* ---------- Draw dialog ---------- */
+.draw-dialog { border: 1px solid var(--border); border-radius: 18px; padding: 18px; background: var(--surface); color: var(--text); box-shadow: 0 20px 60px rgba(0,0,0,.25); width: min(560px, 94vw); }
+.draw-dialog::backdrop { background: rgba(20, 18, 14, .45); }
+.draw-head { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 12px; }
+.draw-title { font-weight: 600; font-size: 16px; } .draw-sub { color: var(--text-3); font-size: 13px; }
+#draw-canvas { display: block; margin: 0 auto; width: min(420px, 80vw); height: auto; aspect-ratio: 1; background: #fff; border: 1px solid var(--border-strong); border-radius: 12px; touch-action: none; cursor: crosshair;
+}
+.draw-actions { display: flex; align-items: center; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+.spacer { flex: 1; }
+.range { font-size: 13px; color: var(--text-2); display: flex; align-items: center; gap: 8px; }
+.btn-ghost, .btn-primary { border-radius: 10px; padding: 8px 14px; cursor: pointer; font-size: 14px; font-weight: 500; }
+.btn-ghost { background: none; border: 1px solid var(--border); }
+.btn-ghost:hover { border-color: var(--border-strong); }
+.btn-primary { background: var(--text); color: var(--bg); border: 1px solid var(--text); }
+
+.drop-overlay { position: fixed; inset: 0; background: rgba(127, 120, 100, .12); border: 2px dashed var(--accent); display: none; place-items: center; z-index: 50; font-weight: 600; color: var(--accent); font-size: 18px; pointer-events: none; }
+.drop-overlay.show { display: grid; }
+
+.only-mobile { display: none; }
+@media (max-width: 860px) {
+  .layout { grid-template-columns: 1fr; }
+  .sidebar { position: fixed; inset: 0 auto 0 0; width: 280px; z-index: 40; transform: translateX(-100%); transition: transform .2s; box-shadow: var(--shadow); }
+  .sidebar.open { transform: none; }
+  .only-mobile { display: grid; }
+  .topbar-hint { display: none; }
+  .suggestions { grid-template-columns: 1fr; }
+  .toggle-label { display: none; }
+  .placeholder { display: none; }
+  .composer-row { justify-content: flex-end; }
+}
+
+/* ---------- Résultat : caractère isolé ---------- */
+.char-result { display: grid; grid-template-columns: auto 1fr; gap: 18px; align-items: stretch; }
+.big-char { width: 132px; min-height: 132px; display: grid; place-items: center; font-family: var(--mono); font-size: 76px; line-height: 1; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); }
+.big-char small { display: block; font-family: var(--font); font-size: 11.5px; color: var(--text-3); margin-top: 6px; text-align: center; }
+.cands { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; display: flex; flex-direction: column; gap: 7px; }
+.cand { display: grid; grid-template-columns: 26px 1fr 56px; align-items: center; gap: 10px; font-size: 13.5px; }
+.cand .k { font-family: var(--mono); font-size: 17px; text-align: center; }
+.cand .bar { height: 8px; border-radius: 99px; background: var(--sidebar); overflow: hidden; }
+.cand .bar i { display: block; height: 100%; background: var(--text-3); border-radius: 99px; }
+.kind + .cand .bar i { background: var(--accent); }
+.cand .v { text-align: right; font-variant-numeric: tabular-nums; color: var(--text-2); }
+.kind { font-size: 12px; color: var(--text-3); }
+.views { display: flex; gap: 14px; flex-wrap: wrap; align-items: flex-start; padding-top: 6px; }
+.views figure { margin: 0; } .views figcaption { font-size: 12px; color: var(--text-3); margin-top: 4px; }
+.views img { display: block; max-height: 192px; max-width: 360px; border-radius: 10px; border: 1px solid var(--border); background: #fff; }
+@media (max-width: 860px) { .char-result { grid-template-columns: 1fr; } .big-char { width: 100%; } }
+  </style>
+</head>
+<body>
+  <div class="layout">
+    <!-- ============ Barre latérale ============ -->
+    <aside class="sidebar" id="sidebar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M4 18c2.5-6 4.5-9 6-9s1 4 2.5 4S16 7 20 6" /></svg>
+        </div>
+        <div>
+          <div class="brand-name">Lecteur de lettres</div>
+          <div class="brand-sub">AI for Mechatronics</div>
+        </div>
+      </div>
+
+      <button class="btn-new" id="btn-new" type="button">
+        <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+        Nouvelle analyse
+      </button>
+
+      <div class="side-section-title">Historique de la session</div>
+      <nav class="history" id="history">
+        <div class="history-empty">Aucune analyse pour le moment.</div>
+      </nav>
+
+      <div class="model-card" id="model-card">
+        <div class="model-card-head">
+          <span class="status-dot" id="status-dot"></span>
+          <span id="model-status">Connexion au serveur…</span>
+        </div>
+        <dl class="model-metrics" id="model-metrics"></dl>
+      </div>
+    </aside>
+
+    <!-- ============ Zone principale ============ -->
+    <main class="main">
+      <header class="topbar">
+        <button class="icon-btn only-mobile" id="btn-menu" type="button" aria-label="Menu">
+          <svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+        </button>
+        <div class="topbar-title">Reconnaissance de caractères manuscrits</div>
+        <div class="topbar-hint">Lettres A–Z, a–z et chiffres 0–9</div>
+      </header>
+
+      <section class="thread" id="thread">
+        <div class="empty-state" id="empty-state">
+          <h1>Quelle lettre voulez-vous reconnaître ?</h1>
+          <p>Importez la photo ou le scan d'un caractère manuscrit, ou écrivez-le à la souris.
+             Le modèle indique la lettre reconnue et ses autres hypothèses.</p>
+          <div class="suggestions">
+            <button class="suggestion" type="button" data-action="upload">
+              <svg viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M5 20h14"/></svg>
+              <span class="s-title">Importer une image</span>
+              <span class="s-sub">PNG, JPG, BMP, WEBP ou glisser-déposer</span>
+            </button>
+            <button class="suggestion" type="button" data-action="draw">
+              <svg viewBox="0 0 24 24"><path d="M4 20l4-1 11-11-3-3L5 16l-1 4z"/></svg>
+              <span class="s-title">Écrire à la souris</span>
+              <span class="s-sub">Tracer un caractère</span>
+            </button>
+            <button class="suggestion" type="button" data-action="paste">
+              <svg viewBox="0 0 24 24"><rect x="6" y="4" width="12" height="16" rx="2"/><path d="M9 4h6v3H9z"/></svg>
+              <span class="s-title">Coller une capture</span>
+              <span class="s-sub">Ctrl + V dans la page</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ Zone de saisie ============ -->
+      <footer class="composer-wrap">
+        <form class="composer" id="composer">
+          <div class="attachments" id="attachments"></div>
+          <div class="composer-row">
+            <button class="icon-btn" type="button" id="btn-attach" title="Importer une image" aria-label="Importer une image">
+              <svg viewBox="0 0 24 24"><path d="M20 12.5l-7.8 7.8a5 5 0 01-7.1-7.1l8.5-8.5a3.3 3.3 0 014.7 4.7l-8.5 8.5a1.7 1.7 0 01-2.4-2.4l7.8-7.8"/></svg>
+            </button>
+            <button class="icon-btn" type="button" id="btn-draw" title="Écrire à la souris" aria-label="Écrire à la souris">
+              <svg viewBox="0 0 24 24"><path d="M4 20l4-1 11-11-3-3L5 16l-1 4z"/></svg>
+            </button>
+            <div class="placeholder" id="placeholder">Ajoutez une image puis lancez l'analyse</div>
+
+            <button class="send-btn" type="submit" id="btn-send" disabled aria-label="Analyser">
+              <svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
+            </button>
+          </div>
+          <input type="file" id="file-input" accept="image/*" multiple hidden>
+        </form>
+        <div class="composer-note">Une image = un caractère. Le modèle peut se tromper, en particulier sur les paires de même forme (o/O/0, l/I/1, s/S).</div>
+      </footer>
+    </main>
+  </div>
+
+  <!-- Fenêtre de dessin -->
+  <dialog class="draw-dialog" id="draw-dialog">
+    <div class="draw-head">
+      <div>
+        <div class="draw-title">Écrire à la souris</div>
+        <div class="draw-sub">Écrivez un seul caractère, assez grand. Le tracé est envoyé comme une image.</div>
+      </div>
+      <button class="icon-btn" type="button" id="draw-close" aria-label="Fermer">
+        <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <canvas id="draw-canvas" width="420" height="420"></canvas>
+    <div class="draw-actions">
+      <label class="range">Épaisseur <input type="range" id="draw-width" min="4" max="24" value="10"></label>
+      <div class="spacer"></div>
+      <button class="btn-ghost" type="button" id="draw-undo">Annuler le trait</button>
+      <button class="btn-ghost" type="button" id="draw-clear">Effacer</button>
+      <button class="btn-primary" type="button" id="draw-use">Analyser le tracé</button>
+    </div>
+  </dialog>
+
+  <div class="drop-overlay" id="drop-overlay"><div>Déposez l'image pour l'analyser</div></div>
+
+  <template id="tpl-user">
+    <div class="msg msg-user">
+      <div class="bubble">
+        <img class="user-img" alt="Image envoyée">
+        <div class="user-meta"></div>
+      </div>
+    </div>
+  </template>
+
+  <template id="tpl-assistant">
+    <div class="msg msg-assistant">
+      <div class="avatar" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><path d="M4 18c2.5-6 4.5-9 6-9s1 4 2.5 4S16 7 20 6"/></svg>
+      </div>
+      <div class="answer"></div>
+    </div>
+  </template>
+
+  <script>
+/* =========================================================================
+   Lecteur manuscrit — logique de l'interface
+   Communique avec le serveur Flask lancé par le notebook (section 12) :
+   GET /api/health, GET /api/model-info, POST /api/recognize
+   ========================================================================= */
+(() => {
+  "use strict";
+
+  const $ = (sel) => document.querySelector(sel);
+  const thread = $("#thread");
+  const emptyState = $("#empty-state");
+  const attachmentsEl = $("#attachments");
+  const fileInput = $("#file-input");
+  const sendBtn = $("#btn-send");
+  const placeholder = $("#placeholder");
+  const historyEl = $("#history");
+
+  /** Fichiers en attente d'envoi : [{file, url}] */
+  let pending = [];
+  let busy = false;
+  let counter = 0;
+
+  const ICONS = {
+    copy: '<svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 012-2h9"/></svg>',
+    check: '<svg viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg>',
+    chevron: '<svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>',
+    close: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+  };
+
+  const pct = (x) => `${(100 * x).toFixed(1)} %`;
+  const escapeHtml = (s) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const level = (p) => (p >= 0.8 ? "high" : p >= 0.5 ? "mid" : "low");
+
+  // ---------------------------------------------------------------------
+  // Informations sur le modèle (barre latérale)
+  // ---------------------------------------------------------------------
+  async function loadModelInfo() {
+    const dot = $("#status-dot"), status = $("#model-status"), dl = $("#model-metrics");
+    try {
+      const h = await (await fetch("/api/health")).json();
+      dot.className = "status-dot " + (h.model_loaded ? "ok" : "bad");
+      status.textContent = h.model_loaded ? "Modèle chargé" : "Modèle non disponible";
+      if (!h.model_loaded) {
+        dl.innerHTML = `<dd class="full">Exécutez le notebook pour entraîner et enregistrer le modèle (${escapeHtml(h.model_path)}).</dd>`;
+        return;
+      }
+      const r = await fetch("/api/model-info");
+      if (!r.ok) { dl.innerHTML = '<dd class="full">Métriques non trouvées (models/metrics.json).</dd>'; return; }
+      const m = await r.json();
+      // models/metrics.json écrit par la section 11 du notebook (format à plat)
+      const rows = [];
+      if (m.accuracy !== undefined) rows.push(["Accuracy test", pct(m.accuracy)]);
+      if (m.f1_macro !== undefined) rows.push(["F1 macro", m.f1_macro.toFixed(3)]);
+      if (m.top3_accuracy !== undefined) rows.push(["Top-3", pct(m.top3_accuracy)]);
+      dl.innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("") +
+        `<dd class="full">Mesuré sur des scripteurs jamais vus${m.epochs ? " " + m.epochs + " époques" : ""}.</dd>`;
+    } catch {
+      dot.className = "status-dot bad";
+      status.textContent = "Serveur injoignable";
+    }
+  }
+
+  // ---------------------------------------------------------------------
+  // Gestion des pièces jointes
+  // ---------------------------------------------------------------------
+  function addFiles(files) {
+    for (const f of files) {
+      if (!f.type.startsWith("image/")) continue;
+      pending.push({ file: f, url: URL.createObjectURL(f) });
+    }
+    renderAttachments();
+  }
+
+  function renderAttachments() {
+    attachmentsEl.innerHTML = "";
+    pending.forEach((p, i) => {
+      const d = document.createElement("div");
+      d.className = "att";
+      d.innerHTML = `<img alt=""><button type="button" aria-label="Retirer">${ICONS.close}</button>`;
+      d.querySelector("img").src = p.url;
+      d.querySelector("button").onclick = () => { URL.revokeObjectURL(p.url); pending.splice(i, 1); renderAttachments(); };
+      attachmentsEl.appendChild(d);
+    });
+    sendBtn.disabled = pending.length === 0 || busy;
+    placeholder.textContent = pending.length
+      ? `${pending.length} image${pending.length > 1 ? "s" : ""} prête${pending.length > 1 ? "s" : ""} — appuyez sur Entrée pour analyser`
+      : "Ajoutez une image puis lancez l'analyse";
+  }
+
+  // ---------------------------------------------------------------------
+  // Messages
+  // ---------------------------------------------------------------------
+  function scrollDown() { thread.scrollTo({ top: thread.scrollHeight, behavior: "smooth" }); }
+
+  function addUserMessage(url, name) {
+    emptyState.style.display = "none";
+    const node = $("#tpl-user").content.firstElementChild.cloneNode(true);
+    node.querySelector(".user-img").src = url;
+    node.querySelector(".user-meta").textContent = name;
+    thread.appendChild(node);
+    return node;
+  }
+
+  function addAssistantMessage() {
+    const node = $("#tpl-assistant").content.firstElementChild.cloneNode(true);
+    node.querySelector(".answer").innerHTML = '<div class="typing"><span></span><span></span><span></span></div>';
+    node.id = `msg-${++counter}`;
+    thread.appendChild(node);
+    scrollDown();
+    return node;
+  }
+
+  function renderError(answer, message) {
+    answer.innerHTML = `<div class="notice error">${escapeHtml(message)}</div>`;
+  }
+
+  function charKind(c) {
+    if (/[0-9]/.test(c)) return "chiffre";
+    return c === c.toUpperCase() ? "lettre majuscule" : "lettre minuscule";
+  }
+
+  function renderResult(answer, res) {
+    const conf = res.confidence || 0;
+    const confClass = conf >= 0.8 ? "ok" : conf >= 0.5 ? "warn" : "bad";
+    let html = `<div class="result-label">Caractère reconnu</div>
+      <div class="char-result">
+        <div class="big-char"><div><span class="bc"></span><small>${charKind(res.char)}</small></div></div>
+        <div class="cands">
+          <div class="kind">Hypothèses du modèle (probabilités)</div>
+          ${res.top.map((t) => `<div class="cand"><span class="k">${escapeHtml(t.char)}</span>
+             <span class="bar"><i style="width:${(100 * t.p).toFixed(1)}%"></i></span>
+             <span class="v">${pct(t.p)}</span></div>`).join("")}
+        </div>
+      </div>
+      <div class="meta-row">
+        <span class="pill ${confClass}">confiance ${pct(conf)}</span>
+        <span class="pill">${res.elapsed_ms} ms</span>
+        <button class="pill copy-pill" type="button" style="cursor:pointer">Copier</button>
+      </div>`;
+    if (conf < 0.5) {
+      html += `<div class="notice">Confiance faible : le caractère est peut-être ambigu (o/O/0, l/I/1…) ou l'image contient plusieurs caractères. Vérifiez les autres hypothèses.</div>`;
+    }
+    html += `<details class="details"><summary>${ICONS.chevron}Ce que voit le modèle</summary>
+      <div class="views">
+        <figure><img class="v-annot" alt="Zone détectée"><figcaption>Zone détectée dans l'image</figcaption></figure>
+        <figure><img class="v-net" alt="Entrée du réseau"><figcaption>Entrée normalisée 64 × 64</figcaption></figure>
+      </div></details>`;
+    answer.innerHTML = html;
+    answer.querySelector(".bc").textContent = res.char;
+    answer.querySelector(".v-annot").src = res.annotated;
+    answer.querySelector(".v-net").src = res.network_input;
+    const copy = answer.querySelector(".copy-pill");
+    copy.onclick = async () => { try { await navigator.clipboard.writeText(res.char); copy.textContent = "Copié"; setTimeout(() => (copy.textContent = "Copier"), 1400); } catch { /* indisponible */ } };
+  }
+
+  function addHistory(url, text, targetId) {
+    historyEl.querySelector(".history-empty")?.remove();
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "history-item";
+    b.innerHTML = `<img alt=""><div><div class="h-text"></div><div class="h-sub"></div></div>`;
+    b.querySelector("img").src = url;
+    b.querySelector(".h-text").textContent = text || "(vide)";
+    b.querySelector(".h-sub").textContent = new Date().toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+    b.onclick = () => { document.getElementById(targetId)?.scrollIntoView({ behavior: "smooth", block: "center" }); $("#sidebar").classList.remove("open"); };
+    historyEl.prepend(b);
+  }
+
+  // ---------------------------------------------------------------------
+  // Envoi au backend
+  // ---------------------------------------------------------------------
+  async function analyse() {
+    if (!pending.length || busy) return;
+    busy = true;
+    sendBtn.disabled = true;
+    const batch = pending;
+    pending = [];
+    renderAttachments();
+
+    for (const item of batch) {
+      addUserMessage(item.url, item.file.name || "image");
+      const msg = addAssistantMessage();
+      const answer = msg.querySelector(".answer");
+      const fd = new FormData();
+      fd.append("image", item.file, item.file.name || "image.png");
+      try {
+        const r = await fetch("/api/recognize", { method: "POST", body: fd });
+        const data = await r.json().catch(() => ({ error: `Réponse invalide du serveur (HTTP ${r.status}).` }));
+        if (!r.ok || data.error) { renderError(answer, data.error || `Erreur HTTP ${r.status}`); }
+        else { renderResult(answer, data); addHistory(item.url, `${data.char}  ·  ${pct(data.confidence)}`, msg.id); }
+      } catch {
+        renderError(answer, "Impossible de joindre le serveur. Vérifiez que la cellule de la section 12 du notebook est exécutée.");
+      }
+      scrollDown();
+    }
+    busy = false;
+    renderAttachments();
+  }
+
+  // ---------------------------------------------------------------------
+  // Dessin à la souris / au doigt
+  // ---------------------------------------------------------------------
+  const dlg = $("#draw-dialog"), canvas = $("#draw-canvas"), ctx = canvas.getContext("2d");
+  let strokes = [], current = null;
+
+  function redraw() {
+    ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.strokeStyle = "#111"; ctx.lineCap = "round"; ctx.lineJoin = "round";
+    for (const s of strokes) {
+      ctx.lineWidth = s.w; ctx.beginPath();
+      s.pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+      if (s.pts.length === 1) ctx.lineTo(s.pts[0][0] + 0.1, s.pts[0][1]);
+      ctx.stroke();
+    }
+  }
+  function pos(e) {
+    const r = canvas.getBoundingClientRect();
+    return [(e.clientX - r.left) * canvas.width / r.width, (e.clientY - r.top) * canvas.height / r.height];
+  }
+  canvas.addEventListener("pointerdown", (e) => { canvas.setPointerCapture(e.pointerId); current = { w: +$("#draw-width").value, pts: [pos(e)] }; strokes.push(current); redraw(); });
+  canvas.addEventListener("pointermove", (e) => { if (current) { current.pts.push(pos(e)); redraw(); } });
+  ["pointerup", "pointercancel"].forEach((ev) => canvas.addEventListener(ev, () => (current = null)));
+
+  function openDraw() { strokes = []; redraw(); dlg.showModal(); }
+  $("#draw-clear").onclick = () => { strokes = []; redraw(); };
+  $("#draw-undo").onclick = () => { strokes.pop(); redraw(); };
+  $("#draw-close").onclick = () => dlg.close();
+  $("#draw-use").onclick = () => {
+    if (!strokes.length) return;
+    canvas.toBlob((blob) => {
+      const f = new File([blob], `dessin-${Date.now()}.png`, { type: "image/png" });
+      dlg.close();
+      addFiles([f]);
+      analyse();
+    }, "image/png");
+  };
+
+  // ---------------------------------------------------------------------
+  // Événements
+  // ---------------------------------------------------------------------
+  $("#btn-attach").onclick = () => fileInput.click();
+  $("#btn-draw").onclick = openDraw;
+  fileInput.onchange = () => { addFiles(fileInput.files); fileInput.value = ""; };
+  $("#composer").addEventListener("submit", (e) => { e.preventDefault(); analyse(); });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey && !dlg.open && pending.length) { e.preventDefault(); analyse(); }
+  });
+  document.addEventListener("paste", (e) => {
+    const files = [...(e.clipboardData?.items || [])].filter((i) => i.type.startsWith("image/")).map((i) => i.getAsFile());
+    if (files.length) addFiles(files);
+  });
+
+  document.querySelectorAll(".suggestion").forEach((b) => (b.onclick = () => {
+    const a = b.dataset.action;
+    if (a === "upload") fileInput.click();
+    else if (a === "draw") openDraw();
+    else placeholder.textContent = "Copiez une image puis appuyez sur Ctrl + V dans cette page";
+  }));
+
+  $("#btn-new").onclick = () => {
+    thread.querySelectorAll(".msg").forEach((m) => m.remove());
+    emptyState.style.display = "";
+    pending = []; renderAttachments();
+  };
+  $("#btn-menu").onclick = () => $("#sidebar").classList.toggle("open");
+
+  // Glisser-déposer sur toute la fenêtre
+  const overlay = $("#drop-overlay");
+  let dragDepth = 0;
+  window.addEventListener("dragenter", (e) => { if ([...e.dataTransfer.types].includes("Files")) { dragDepth++; overlay.classList.add("show"); } });
+  window.addEventListener("dragleave", () => { if (--dragDepth <= 0) { dragDepth = 0; overlay.classList.remove("show"); } });
+  window.addEventListener("dragover", (e) => e.preventDefault());
+  window.addEventListener("drop", (e) => { e.preventDefault(); dragDepth = 0; overlay.classList.remove("show"); addFiles(e.dataTransfer.files); });
+
+  loadModelInfo();
+})();
+  </script>
+</body>
+</html>

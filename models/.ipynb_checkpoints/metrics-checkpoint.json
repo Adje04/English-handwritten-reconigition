@@ -1,0 +1,10 @@
+{
+  "accuracy": 0.8367,
+  "precision_macro": 0.8484,
+  "recall_macro": 0.8367,
+  "f1_macro": 0.8291,
+  "top3_accuracy": 0.9778,
+  "accuracy_case_insensitive": 0.9113,
+  "train_test_gap": 0.0781,
+  "epochs": 61
+}

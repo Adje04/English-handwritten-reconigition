@@ -1,0 +1,1 @@
+Le modele entraine (hwr_cnn.keras) et ses metriques (metrics.json) sont enregistres ici par le notebook.

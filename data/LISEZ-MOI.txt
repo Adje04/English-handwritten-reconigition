@@ -1,0 +1,1 @@
+Copiez ici english.csv et le dossier Img/ du dataset Chars74K.
